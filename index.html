@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>WebAR Scan & Sound</title>
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #0f172a;
+      color: #ffffff;
+      font-family: sans-serif;
+    }
+    #start-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: #0f172a;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 24px;
+      text-align: center;
+    }
+    #start-btn {
+      background: #10b981;
+      color: #052e16;
+      font-size: 18px;
+      font-weight: bold;
+      border: none;
+      border-radius: 999px;
+      padding: 16px 32px;
+      cursor: pointer;
+    }
+    #msg {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 9998;
+      background: rgba(0, 0, 0, 0.75);
+      color: #ffffff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="start-overlay">
+    <h2>สแกน AR</h2>
+    <p>แตะปุ่มเพื่อเปิดกล้องและปลดล็อกเสียง แล้วส่องรูปต้นแบบ</p>
+    <button id="start-btn">เริ่มกล้อง AR</button>
+  </div>
+
+  <div id="msg">รอเริ่มกล้อง...</div>
+
+  <audio id="snd" src="./sound.m4a" preload="auto" playsinline webkit-playsinline></audio>
+
+  <a-scene
+    id="scene"
+    mindar-image="imageTargetSrc: ./targets.mind; autoStart: false; maxTrack: 1;"
+    vr-mode-ui="enabled: false"
+    device-orientation-permission-ui="enabled: false">
+
+    <a-assets>
+      <img id="img-overlay" src="./overlay.png" />
+    </a-assets>
+
+    <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+
+    <a-entity id="target" mindar-image-target="targetIndex: 0">
+      <a-plane
+        src="#img-overlay"
+        position="0 0 0.1"
+        width="1"
+        height="1"
+        material="shader: flat; transparent: true; alphaTest: 0.1;">
+      </a-plane>
+    </a-entity>
+  </a-scene>
+
+  <script>
+    const scene = document.getElementById('scene');
+    const overlay = document.getElementById('start-overlay');
+    const startBtn = document.getElementById('start-btn');
+    const msg = document.getElementById('msg');
+    const target = document.getElementById('target');
+    const snd = document.getElementById('snd');
+    let lostTimer = null;
+
+    function unlockAudioOnce() {
+      snd.muted = true;
+      const p = snd.play();
+      if (p && p.then) {
+        p.then(() => {
+          snd.pause();
+          snd.currentTime = 0;
+          snd.muted = false;
+        }).catch(() => {
+          snd.muted = false;
+        });
+      } else {
+        snd.muted = false;
+      }
+    }
+
+    function startCameraNow() {
+      const arSys = scene.systems && scene.systems['mindar-image-system'];
+      if (arSys) {
+        arSys.start();
+        msg.textContent = 'กำลังเปิดกล้อง...';
+      } else {
+        msg.textContent = 'กำลังโหลดระบบ AR...';
+        setTimeout(startCameraNow, 300);
+      }
+    }
+
+    startBtn.addEventListener('click', () => {
+      overlay.style.display = 'none';
+      unlockAudioOnce();
+      startCameraNow();
+    });
+
+    // สแกนเจอภาพ -> แสดงรูปและเล่นเสียงอัตโนมัติทันที
+    target.addEventListener('targetFound', () => {
+      if (lostTimer) {
+        clearTimeout(lostTimer);
+        lostTimer = null;
+      }
+      msg.textContent = 'เจอภาพแล้ว — กำลังเล่นเสียง';
+      snd.muted = false;
+      if (snd.paused) {
+        snd.currentTime = 0;
+        snd.play().catch(() => {
+          msg.textContent = 'แตะหน้าจอ 1 ครั้งเพื่อเปิดเสียง';
+          document.addEventListener('touchstart', () => {
+            snd.play().catch(() => {});
+          }, { once: true });
+        });
+      }
+    });
+
+    // เอาภาพออก -> หน่วงเวลาสั้น ๆ ก่อนหยุดเสียง
+    target.addEventListener('targetLost', () => {
+      msg.textContent = 'ส่องกล้องไปที่รูปต้นแบบ';
+      lostTimer = setTimeout(() => {
+        snd.pause();
+        snd.currentTime = 0;
+      }, 450);
+    });
+  </script>
+</body>
+</html>
